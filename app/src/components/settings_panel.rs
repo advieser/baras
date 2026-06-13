@@ -1143,18 +1143,33 @@ pub fn SettingsPanel(
                         },
                     }
 
-                    Slider {
-                        label: "Icon Size",
-                        value: current_settings.effects_a.icon_size as f64,
-                        min: 16.0,
-                        max: 64.0,
-                        suffix: "px",
-                        on_change: move |v: f64| {
-                            let mut new_settings = draft_settings();
-                            new_settings.effects_a.icon_size = (v as u8).clamp(16, 64);
-                            update_draft(new_settings);
-                        },
+                    div { class: "setting-row",
+                        label { "Dynamic Background" }
+                        input {
+                            r#type: "checkbox",
+                            checked: current_settings.effects_a.dynamic_background,
+                            onchange: move |e: Event<FormData>| {
+                                let mut new_settings = draft_settings();
+                                new_settings.effects_a.dynamic_background = e.checked();
+                                update_draft(new_settings);
+                            }
+                        }
                     }
+
+                    div { class: "setting-row",
+                        label { "Show Header" }
+                        input {
+                            r#type: "checkbox",
+                            checked: current_settings.effects_a.show_header,
+                            onchange: move |e: Event<FormData>| {
+                                let mut new_settings = draft_settings();
+                                new_settings.effects_a.show_header = e.checked();
+                                update_draft(new_settings);
+                            }
+                        }
+                    }
+
+                    h4 { style: "margin-top: 16px;", "Layout" }
 
                     div { class: "setting-row",
                         label { "Max Displayed" }
@@ -1174,8 +1189,6 @@ pub fn SettingsPanel(
                         }
                     }
 
-                    h4 { style: "margin-top: 16px;", "Layout" }
-
                     div { class: "setting-row",
                         label { "Bar Mode" }
                         input {
@@ -1194,6 +1207,7 @@ pub fn SettingsPanel(
                         input {
                             r#type: "checkbox",
                             checked: current_settings.effects_a.layout_vertical,
+                            disabled: current_settings.effects_a.layout_bar,
                             onchange: move |e: Event<FormData>| {
                                 let mut new_settings = draft_settings();
                                 new_settings.effects_a.layout_vertical = e.checked();
@@ -1202,20 +1216,20 @@ pub fn SettingsPanel(
                         }
                     }
 
-                    h4 { style: "margin-top: 16px;", "Display Options" }
-
                     div { class: "setting-row",
-                        label { "Show Header" }
+                        label { "Stack from Bottom" }
                         input {
                             r#type: "checkbox",
-                            checked: current_settings.effects_a.show_header,
+                            checked: current_settings.effects_a.stack_from_bottom,
                             onchange: move |e: Event<FormData>| {
                                 let mut new_settings = draft_settings();
-                                new_settings.effects_a.show_header = e.checked();
+                                new_settings.effects_a.stack_from_bottom = e.checked();
                                 update_draft(new_settings);
                             }
                         }
                     }
+
+                    h4 { style: "margin-top: 16px;", "Content" }
 
                     div { class: "setting-row",
                         label { "Show Countdown" }
@@ -1243,56 +1257,121 @@ pub fn SettingsPanel(
                         }
                     }
 
+                    h4 { style: "margin-top: 16px;", "Icon Layout" }
+
+                    Slider {
+                        label: "Icon Size",
+                        value: current_settings.effects_a.icon_size as f64,
+                        min: 16.0,
+                        max: 128.0,
+                        suffix: "px",
+                        disabled: current_settings.effects_a.layout_bar,
+                        on_change: move |v: f64| {
+                            let mut new_settings = draft_settings();
+                            new_settings.effects_a.icon_size = (v as u8).clamp(16, 128);
+                            update_draft(new_settings);
+                        },
+                    }
+
                     div { class: "setting-row",
-                        label { "Prioritize Stacked Effects" }
-                        input {
-                            r#type: "checkbox",
-                            checked: current_settings.effects_a.stack_priority,
+                        label { "Centered Text" }
+                        select {
+                            class: "input-inline",
+                            disabled: current_settings.effects_a.layout_bar,
+                            value: if current_settings.effects_a.stack_priority { "stacks" } else { "cooldown" },
                             onchange: move |e: Event<FormData>| {
                                 let mut new_settings = draft_settings();
-                                new_settings.effects_a.stack_priority = e.checked();
+                                new_settings.effects_a.stack_priority = e.value() == "stacks";
                                 update_draft(new_settings);
+                            },
+                            option { value: "cooldown", "Cooldown" }
+                            option { value: "stacks", "Stack Count" }
+                        }
+                    }
+
+                    Slider {
+                        label: "Center Text Font Scale",
+                        value: (current_settings.effects_a.center_text_scale * 100.0) as i32 as f64,
+                        min: 100.0,
+                        max: 400.0,
+                        step: 10.0,
+                        suffix: "%",
+                        disabled: current_settings.effects_a.layout_bar,
+                        on_change: move |v: f64| {
+                            let mut new_settings = draft_settings();
+                            new_settings.effects_a.center_text_scale =
+                                (v as f32 / 100.0).clamp(1.0, 4.0);
+                            update_draft(new_settings);
+                        },
+                    }
+
+                    Slider {
+                        label: "Top Right Text Font Scale",
+                        value: (current_settings.effects_a.top_right_text_scale * 100.0) as i32 as f64,
+                        min: 100.0,
+                        max: 400.0,
+                        step: 10.0,
+                        suffix: "%",
+                        disabled: current_settings.effects_a.layout_bar,
+                        on_change: move |v: f64| {
+                            let mut new_settings = draft_settings();
+                            new_settings.effects_a.top_right_text_scale =
+                                (v as f32 / 100.0).clamp(1.0, 4.0);
+                            update_draft(new_settings);
+                        },
+                    }
+
+                    div { class: "setting-row",
+                        label { "Cooldown Text Color" }
+                        input {
+                            r#type: "color",
+                            value: "{color_to_hex(&current_settings.effects_a.countdown_text_color)}",
+                            class: "color-picker",
+                            disabled: current_settings.effects_a.layout_bar,
+                            oninput: move |e: Event<FormData>| {
+                                if let Some(color) = parse_hex_color(&e.value()) {
+                                    let mut new_settings = draft_settings();
+                                    new_settings.effects_a.countdown_text_color = color;
+                                    update_draft(new_settings);
+                                }
+                            }
+                        }
+                    }
+
+                    div { class: "setting-row",
+                        label { "Stack Text Color" }
+                        input {
+                            r#type: "color",
+                            value: "{color_to_hex(&current_settings.effects_a.stack_text_color)}",
+                            class: "color-picker",
+                            disabled: current_settings.effects_a.layout_bar,
+                            oninput: move |e: Event<FormData>| {
+                                if let Some(color) = parse_hex_color(&e.value()) {
+                                    let mut new_settings = draft_settings();
+                                    new_settings.effects_a.stack_text_color = color;
+                                    update_draft(new_settings);
+                                }
                             }
                         }
                     }
 
                     Slider {
-                        label: "Font Scale",
-                        value: (current_settings.effects_a.font_scale * 100.0) as i32 as f64,
-                        min: 100.0,
-                        max: 200.0,
-                        step: 10.0,
+                        label: "Cooldown Shade",
+                        value: current_settings.effects_a.cooldown_shade as f64,
+                        min: 0.0,
+                        max: 100.0,
+                        step: 5.0,
                         suffix: "%",
+                        disabled: current_settings.effects_a.layout_bar,
                         on_change: move |v: f64| {
                             let mut new_settings = draft_settings();
-                            new_settings.effects_a.font_scale = (v as f32 / 100.0).clamp(1.0, 2.0);
+                            new_settings.effects_a.cooldown_shade = (v as u8).min(100);
                             update_draft(new_settings);
                         },
                     }
-                    div { class: "setting-row",
-                        label { "Dynamic Background" }
-                        input {
-                            r#type: "checkbox",
-                            checked: current_settings.effects_a.dynamic_background,
-                            onchange: move |e: Event<FormData>| {
-                                let mut new_settings = draft_settings();
-                                new_settings.effects_a.dynamic_background = e.checked();
-                                update_draft(new_settings);
-                            }
-                        }
-                    }
-                    div { class: "setting-row",
-                        label { "Stack from Bottom" }
-                        input {
-                            r#type: "checkbox",
-                            checked: current_settings.effects_a.stack_from_bottom,
-                            onchange: move |e: Event<FormData>| {
-                                let mut new_settings = draft_settings();
-                                new_settings.effects_a.stack_from_bottom = e.checked();
-                                update_draft(new_settings);
-                            }
-                        }
-                    }
+
+                    h4 { style: "margin-top: 16px;", "Bar Layout" }
+
                     div { class: "setting-row",
                         label { "Show Border (bar layout)" }
                         input {
@@ -1352,18 +1431,33 @@ pub fn SettingsPanel(
                         },
                     }
 
-                    Slider {
-                        label: "Icon Size",
-                        value: current_settings.effects_b.icon_size as f64,
-                        min: 16.0,
-                        max: 64.0,
-                        suffix: "px",
-                        on_change: move |v: f64| {
-                            let mut new_settings = draft_settings();
-                            new_settings.effects_b.icon_size = (v as u8).clamp(16, 64);
-                            update_draft(new_settings);
-                        },
+                    div { class: "setting-row",
+                        label { "Dynamic Background" }
+                        input {
+                            r#type: "checkbox",
+                            checked: current_settings.effects_b.dynamic_background,
+                            onchange: move |e: Event<FormData>| {
+                                let mut new_settings = draft_settings();
+                                new_settings.effects_b.dynamic_background = e.checked();
+                                update_draft(new_settings);
+                            }
+                        }
                     }
+
+                    div { class: "setting-row",
+                        label { "Show Header" }
+                        input {
+                            r#type: "checkbox",
+                            checked: current_settings.effects_b.show_header,
+                            onchange: move |e: Event<FormData>| {
+                                let mut new_settings = draft_settings();
+                                new_settings.effects_b.show_header = e.checked();
+                                update_draft(new_settings);
+                            }
+                        }
+                    }
+
+                    h4 { style: "margin-top: 16px;", "Layout" }
 
                     div { class: "setting-row",
                         label { "Max Displayed" }
@@ -1383,8 +1477,6 @@ pub fn SettingsPanel(
                         }
                     }
 
-                    h4 { style: "margin-top: 16px;", "Layout" }
-
                     div { class: "setting-row",
                         label { "Bar Mode" }
                         input {
@@ -1403,6 +1495,7 @@ pub fn SettingsPanel(
                         input {
                             r#type: "checkbox",
                             checked: current_settings.effects_b.layout_vertical,
+                            disabled: current_settings.effects_b.layout_bar,
                             onchange: move |e: Event<FormData>| {
                                 let mut new_settings = draft_settings();
                                 new_settings.effects_b.layout_vertical = e.checked();
@@ -1411,20 +1504,20 @@ pub fn SettingsPanel(
                         }
                     }
 
-                    h4 { style: "margin-top: 16px;", "Display Options" }
-
                     div { class: "setting-row",
-                        label { "Show Header" }
+                        label { "Stack from Bottom" }
                         input {
                             r#type: "checkbox",
-                            checked: current_settings.effects_b.show_header,
+                            checked: current_settings.effects_b.stack_from_bottom,
                             onchange: move |e: Event<FormData>| {
                                 let mut new_settings = draft_settings();
-                                new_settings.effects_b.show_header = e.checked();
+                                new_settings.effects_b.stack_from_bottom = e.checked();
                                 update_draft(new_settings);
                             }
                         }
                     }
+
+                    h4 { style: "margin-top: 16px;", "Content" }
 
                     div { class: "setting-row",
                         label { "Show Countdown" }
@@ -1452,56 +1545,121 @@ pub fn SettingsPanel(
                         }
                     }
 
+                    h4 { style: "margin-top: 16px;", "Icon Layout" }
+
+                    Slider {
+                        label: "Icon Size",
+                        value: current_settings.effects_b.icon_size as f64,
+                        min: 16.0,
+                        max: 128.0,
+                        suffix: "px",
+                        disabled: current_settings.effects_b.layout_bar,
+                        on_change: move |v: f64| {
+                            let mut new_settings = draft_settings();
+                            new_settings.effects_b.icon_size = (v as u8).clamp(16, 128);
+                            update_draft(new_settings);
+                        },
+                    }
+
                     div { class: "setting-row",
-                        label { "Prioritize Stacked Effects" }
-                        input {
-                            r#type: "checkbox",
-                            checked: current_settings.effects_b.stack_priority,
+                        label { "Centered Text" }
+                        select {
+                            class: "input-inline",
+                            disabled: current_settings.effects_b.layout_bar,
+                            value: if current_settings.effects_b.stack_priority { "stacks" } else { "cooldown" },
                             onchange: move |e: Event<FormData>| {
                                 let mut new_settings = draft_settings();
-                                new_settings.effects_b.stack_priority = e.checked();
+                                new_settings.effects_b.stack_priority = e.value() == "stacks";
                                 update_draft(new_settings);
+                            },
+                            option { value: "cooldown", "Cooldown" }
+                            option { value: "stacks", "Stack Count" }
+                        }
+                    }
+
+                    Slider {
+                        label: "Center Text Font Scale",
+                        value: (current_settings.effects_b.center_text_scale * 100.0) as i32 as f64,
+                        min: 100.0,
+                        max: 400.0,
+                        step: 10.0,
+                        suffix: "%",
+                        disabled: current_settings.effects_b.layout_bar,
+                        on_change: move |v: f64| {
+                            let mut new_settings = draft_settings();
+                            new_settings.effects_b.center_text_scale =
+                                (v as f32 / 100.0).clamp(1.0, 4.0);
+                            update_draft(new_settings);
+                        },
+                    }
+
+                    Slider {
+                        label: "Top Right Text Font Scale",
+                        value: (current_settings.effects_b.top_right_text_scale * 100.0) as i32 as f64,
+                        min: 100.0,
+                        max: 400.0,
+                        step: 10.0,
+                        suffix: "%",
+                        disabled: current_settings.effects_b.layout_bar,
+                        on_change: move |v: f64| {
+                            let mut new_settings = draft_settings();
+                            new_settings.effects_b.top_right_text_scale =
+                                (v as f32 / 100.0).clamp(1.0, 4.0);
+                            update_draft(new_settings);
+                        },
+                    }
+
+                    div { class: "setting-row",
+                        label { "Cooldown Text Color" }
+                        input {
+                            r#type: "color",
+                            value: "{color_to_hex(&current_settings.effects_b.countdown_text_color)}",
+                            class: "color-picker",
+                            disabled: current_settings.effects_b.layout_bar,
+                            oninput: move |e: Event<FormData>| {
+                                if let Some(color) = parse_hex_color(&e.value()) {
+                                    let mut new_settings = draft_settings();
+                                    new_settings.effects_b.countdown_text_color = color;
+                                    update_draft(new_settings);
+                                }
+                            }
+                        }
+                    }
+
+                    div { class: "setting-row",
+                        label { "Stack Text Color" }
+                        input {
+                            r#type: "color",
+                            value: "{color_to_hex(&current_settings.effects_b.stack_text_color)}",
+                            class: "color-picker",
+                            disabled: current_settings.effects_b.layout_bar,
+                            oninput: move |e: Event<FormData>| {
+                                if let Some(color) = parse_hex_color(&e.value()) {
+                                    let mut new_settings = draft_settings();
+                                    new_settings.effects_b.stack_text_color = color;
+                                    update_draft(new_settings);
+                                }
                             }
                         }
                     }
 
                     Slider {
-                        label: "Font Scale",
-                        value: (current_settings.effects_b.font_scale * 100.0) as i32 as f64,
-                        min: 100.0,
-                        max: 200.0,
-                        step: 10.0,
+                        label: "Cooldown Shade",
+                        value: current_settings.effects_b.cooldown_shade as f64,
+                        min: 0.0,
+                        max: 100.0,
+                        step: 5.0,
                         suffix: "%",
+                        disabled: current_settings.effects_b.layout_bar,
                         on_change: move |v: f64| {
                             let mut new_settings = draft_settings();
-                            new_settings.effects_b.font_scale = (v as f32 / 100.0).clamp(1.0, 2.0);
+                            new_settings.effects_b.cooldown_shade = (v as u8).min(100);
                             update_draft(new_settings);
                         },
                     }
-                    div { class: "setting-row",
-                        label { "Dynamic Background" }
-                        input {
-                            r#type: "checkbox",
-                            checked: current_settings.effects_b.dynamic_background,
-                            onchange: move |e: Event<FormData>| {
-                                let mut new_settings = draft_settings();
-                                new_settings.effects_b.dynamic_background = e.checked();
-                                update_draft(new_settings);
-                            }
-                        }
-                    }
-                    div { class: "setting-row",
-                        label { "Stack from Bottom" }
-                        input {
-                            r#type: "checkbox",
-                            checked: current_settings.effects_b.stack_from_bottom,
-                            onchange: move |e: Event<FormData>| {
-                                let mut new_settings = draft_settings();
-                                new_settings.effects_b.stack_from_bottom = e.checked();
-                                update_draft(new_settings);
-                            }
-                        }
-                    }
+
+                    h4 { style: "margin-top: 16px;", "Bar Layout" }
+
                     div { class: "setting-row",
                         label { "Show Border (bar layout)" }
                         input {
@@ -3108,4 +3266,3 @@ fn OpacitySlider(label: &'static str, value: u8, on_change: EventHandler<u8>) ->
         }
     }
 }
-

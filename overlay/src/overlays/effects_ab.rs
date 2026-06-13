@@ -85,14 +85,22 @@ pub struct EffectsABConfig {
     pub layout: EffectsLayout,
     pub show_effect_names: bool,
     pub show_countdown: bool,
-    /// When true, stacks are shown large and centered; timer is secondary
+    /// Center stacks with cooldown top-right; otherwise center cooldown with stacks top-right
     pub stack_priority: bool,
+    /// Color of countdown text in icon layouts
+    pub countdown_text_color: [u8; 4],
+    /// Color of stack text in icon layouts
+    pub stack_text_color: [u8; 4],
+    /// Darkness of the cooldown wipe over icons, from 0 (disabled) to 100
+    pub cooldown_shade: u8,
+    /// Scale applied to centered icon text
+    pub center_text_scale: f32,
+    /// Scale applied to top-right icon text
+    pub top_right_text_scale: f32,
     /// Show header title above overlay
     pub show_header: bool,
     /// Title to display in header
     pub header_title: String,
-    /// Font scale multiplier (1.0 - 2.0, default 1.0)
-    pub font_scale: f32,
     /// When true, background shrinks to fit content instead of filling the window
     pub dynamic_background: bool,
     /// When true, entries stack from the bottom of the overlay window
@@ -112,9 +120,13 @@ impl Default for EffectsABConfig {
             show_effect_names: false,
             show_countdown: true,
             stack_priority: false,
+            countdown_text_color: [255, 210, 0, 255],
+            stack_text_color: [255, 210, 0, 255],
+            cooldown_shade: 55,
+            center_text_scale: 1.0,
+            top_right_text_scale: 1.0,
             show_header: false,
             header_title: String::new(),
-            font_scale: 1.0,
             dynamic_background: true,
             stack_from_bottom: false,
             show_border: true,
@@ -132,6 +144,31 @@ const BASE_FONT_SIZE: f32 = 10.0;
 /// Bar mode dimensions (matches timer overlay style)
 const BASE_BAR_HEIGHT: f32 = 38.0;
 const BASE_BAR_FONT_SIZE: f32 = 17.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IconText {
+    Countdown,
+    StackCount,
+}
+
+fn icon_text_layout(
+    stack_priority: bool,
+    stacks: u8,
+    show_countdown: bool,
+) -> (Option<IconText>, Option<IconText>) {
+    let countdown = show_countdown.then_some(IconText::Countdown);
+    let stack_count = (stacks > 0).then_some(IconText::StackCount);
+
+    if stack_priority && stack_count.is_some() {
+        (stack_count, countdown)
+    } else {
+        (countdown, stack_count)
+    }
+}
+
+fn cooldown_shade_alpha(shade: u8) -> u8 {
+    ((shade.min(100) as u16 * u8::MAX as u16) / 100) as u8
+}
 
 /// Effects overlay - displays effect icons in horizontal or vertical layout
 pub struct EffectsABOverlay {
@@ -175,6 +212,8 @@ impl EffectsABOverlay {
     /// Update the config
     pub fn set_config(&mut self, config: EffectsABConfig) {
         self.config = config;
+        self.last_rendered.clear();
+        self.last_rendered_bar.clear();
     }
 
     /// Update background alpha
@@ -247,8 +286,7 @@ impl EffectsABOverlay {
 
         let padding = self.frame.scaled(BASE_PADDING);
         let spacing = self.frame.scaled(BASE_SPACING);
-        let font_scale = self.config.font_scale.clamp(1.0, 2.0);
-        let font_size = self.frame.scaled(BASE_FONT_SIZE * font_scale);
+        let font_size = self.frame.scaled(BASE_FONT_SIZE);
         let icon_size = self.frame.scaled(self.config.icon_size as f32);
         let scale = self.frame.scale_factor();
         let header_font_size = font_size * 1.4;
@@ -347,29 +385,33 @@ impl EffectsABOverlay {
             // Draw icon
             self.draw_icon(effect, x, y, icon_size, icon_size_u32);
 
-            // Border
-            self.frame
-                .stroke_rounded_rect(x, y, icon_size, icon_size, 3.0, 1.0, colors::white());
-
             // Clock wipe overlay
             let progress = effect.progress();
             let overlay_height = icon_size * (1.0 - progress);
-            if overlay_height > 1.0 {
+            let shade_alpha = cooldown_shade_alpha(self.config.cooldown_shade);
+            if overlay_height > 1.0 && shade_alpha > 0 {
                 self.frame.fill_rect(
                     x,
                     y,
                     icon_size,
                     overlay_height,
-                    color_from_rgba([0, 0, 0, 140]),
+                    color_from_rgba([0, 0, 0, shade_alpha]),
                 );
             }
 
-            // Stack priority vs normal mode
-            if self.config.stack_priority && effect.stacks >= 1 {
-                self.draw_stack_priority(effect, x, y, icon_size, font_size);
-            } else {
-                self.draw_normal_mode(effect, x, y, icon_size, font_size);
-            }
+            // Border
+            self.frame
+                .stroke_rounded_rect(x, y, icon_size, icon_size, 3.0, 1.0, colors::white());
+
+            self.draw_icon_text(
+                &effect.format_time(self.european_number_format),
+                effect.stacks,
+                self.config.show_countdown && effect.total_secs > 0.0,
+                x,
+                y,
+                icon_size,
+                font_size,
+            );
 
             // Effect name below icon
             let mut text_y_offset = 0.0;
@@ -435,8 +477,7 @@ impl EffectsABOverlay {
 
         let padding = self.frame.scaled(BASE_PADDING);
         let row_spacing = self.frame.scaled(BASE_SPACING);
-        let font_scale = self.config.font_scale.clamp(1.0, 2.0);
-        let font_size = self.frame.scaled(BASE_FONT_SIZE * font_scale);
+        let font_size = self.frame.scaled(BASE_FONT_SIZE);
         let icon_size = self.frame.scaled(self.config.icon_size as f32);
         let row_height = icon_size + row_spacing;
         let scale = self.frame.scale_factor();
@@ -533,13 +574,14 @@ impl EffectsABOverlay {
             // Clock wipe overlay
             let progress = effect.progress();
             let overlay_height = icon_size * (1.0 - progress);
-            if overlay_height > 1.0 {
+            let shade_alpha = cooldown_shade_alpha(self.config.cooldown_shade);
+            if overlay_height > 1.0 && shade_alpha > 0 {
                 self.frame.fill_rect(
                     x,
                     y,
                     icon_size,
                     overlay_height,
-                    color_from_rgba([0, 0, 0, 140]),
+                    color_from_rgba([0, 0, 0, shade_alpha]),
                 );
             }
 
@@ -547,12 +589,15 @@ impl EffectsABOverlay {
             self.frame
                 .stroke_rounded_rect(x, y, icon_size, icon_size, 3.0, 1.0, colors::white());
 
-            // Stack priority vs normal mode
-            if self.config.stack_priority && effect.stacks >= 1 {
-                self.draw_stack_priority(effect, x, y, icon_size, font_size);
-            } else {
-                self.draw_normal_mode(effect, x, y, icon_size, font_size);
-            }
+            self.draw_icon_text(
+                &effect.format_time(self.european_number_format),
+                effect.stacks,
+                self.config.show_countdown && effect.total_secs > 0.0,
+                x,
+                y,
+                icon_size,
+                font_size,
+            );
 
             // Text to the right of icon
             let text_x = x + icon_size + padding;
@@ -615,9 +660,8 @@ impl EffectsABOverlay {
         }
         self.last_rendered_bar = current_state;
 
-        let font_scale = self.config.font_scale.clamp(1.0, 2.0);
-        let bar_height = self.frame.scaled(BASE_BAR_HEIGHT * font_scale);
-        let font_size = self.frame.scaled(BASE_BAR_FONT_SIZE * font_scale);
+        let bar_height = self.frame.scaled(BASE_BAR_HEIGHT);
+        let font_size = self.frame.scaled(BASE_BAR_FONT_SIZE);
         let entry_spacing = self.frame.scaled(BASE_SPACING);
         let padding = self.frame.scaled(BASE_PADDING);
         let bar_radius = 3.0 * self.frame.scale_factor();
@@ -816,86 +860,103 @@ impl EffectsABOverlay {
         }
     }
 
-    /// Draw stack-priority mode (big stacks centered, timer in corner)
-    fn draw_stack_priority(
+    /// Draw countdown and stack text, with one value centered and the other top-right.
+    fn draw_icon_text(
         &mut self,
-        effect: &EffectABEntry,
+        time_text: &str,
+        stacks: u8,
+        show_countdown: bool,
         x: f32,
         y: f32,
         icon_size: f32,
         font_size: f32,
     ) {
-        let stack_text = format!("{}", effect.stacks);
-        let stack_font_size = font_size * 1.9;
-        let text_width = self.frame.measure_text(&stack_text, stack_font_size).0;
-        let text_x = x + (icon_size - text_width) / 2.0;
-        let text_y = y + icon_size / 2.0 + stack_font_size / 3.0;
+        let (center, corner) = icon_text_layout(self.config.stack_priority, stacks, show_countdown);
 
-        self.frame.draw_text_glowed(
-            &stack_text,
-            text_x,
-            text_y,
-            stack_font_size,
-            colors::white(),
-        );
-
-        // Timer small in top-right corner
-        if self.config.show_countdown && effect.total_secs > 0.0 {
-            let time_text = effect.format_time(self.european_number_format);
-            let time_font_size = font_size * 0.9;
-            let time_x =
-                x + icon_size - self.frame.measure_text(&time_text, time_font_size).0 - 2.0;
-            let time_y = y + time_font_size + 2.0;
-
-            self.frame.draw_text_glowed(
-                &time_text,
-                time_x,
-                time_y,
-                time_font_size,
-                colors::icon_countdown(),
-            );
+        if let Some(content) = center {
+            self.draw_center_icon_text(content, time_text, stacks, x, y, icon_size, font_size);
+        }
+        if let Some(content) = corner {
+            self.draw_corner_icon_text(content, time_text, stacks, x, y, icon_size, font_size);
         }
     }
 
-    /// Draw normal mode (timer centered, stacks in corner)
-    fn draw_normal_mode(
+    fn draw_center_icon_text(
         &mut self,
-        effect: &EffectABEntry,
+        content: IconText,
+        time_text: &str,
+        stacks: u8,
         x: f32,
         y: f32,
         icon_size: f32,
         font_size: f32,
     ) {
-        if self.config.show_countdown && effect.total_secs > 0.0 {
-            let time_text = effect.format_time(self.european_number_format);
-            let text_width = self.frame.measure_text(&time_text, font_size).0;
-            let text_x = x + (icon_size - text_width) / 2.0;
-            let text_y = y + icon_size / 2.0 + font_size * 0.4;
+        let text = match content {
+            IconText::Countdown => time_text.to_string(),
+            IconText::StackCount => stacks.to_string(),
+        };
+        let center_scale = self.config.center_text_scale.clamp(1.0, 4.0);
+        let text_font_size = match content {
+            IconText::Countdown => font_size * center_scale,
+            IconText::StackCount => font_size * 1.9 * center_scale,
+        };
+        let text_width = self
+            .frame
+            .measure_text_styled(&text, text_font_size, true, false)
+            .0;
+        let text_x = x + (icon_size - text_width) / 2.0;
+        let baseline_offset = match content {
+            IconText::Countdown => 0.4,
+            IconText::StackCount => 1.0 / 3.0,
+        };
+        let text_y = y + icon_size / 2.0 + text_font_size * baseline_offset;
 
-            self.frame.draw_text_glowed(
-                &time_text,
-                text_x,
-                text_y,
-                font_size,
-                colors::icon_countdown(),
-            );
-        }
+        self.frame.draw_text_with_glow(
+            &text,
+            text_x,
+            text_y,
+            text_font_size,
+            color_from_rgba(self.icon_text_color(content)),
+            true,
+            false,
+        );
+    }
 
-        // Stack count in bottom-right corner
-        if effect.stacks >= 1 {
-            let stack_text = format!("{}", effect.stacks);
-            let stack_font_size = font_size * 1.4;
-            let stack_x =
-                x + icon_size - self.frame.measure_text(&stack_text, stack_font_size).0 - 2.0;
-            let stack_y = y + icon_size - 3.0;
+    fn draw_corner_icon_text(
+        &mut self,
+        content: IconText,
+        time_text: &str,
+        stacks: u8,
+        x: f32,
+        y: f32,
+        icon_size: f32,
+        font_size: f32,
+    ) {
+        let text = match content {
+            IconText::Countdown => time_text.to_string(),
+            IconText::StackCount => stacks.to_string(),
+        };
+        let top_right_scale = self.config.top_right_text_scale.clamp(1.0, 4.0);
+        let text_font_size = match content {
+            IconText::Countdown => font_size * 0.9 * top_right_scale,
+            IconText::StackCount => font_size * top_right_scale,
+        };
+        let text_x = x + icon_size - self.frame.measure_text(&text, text_font_size).0 - 2.0;
+        let text_y = y + text_font_size + 2.0;
 
-            self.frame.draw_text_glowed(
-                &stack_text,
-                stack_x,
-                stack_y,
-                stack_font_size,
-                colors::icon_countdown(),
-            );
+        self.frame.draw_text_glowed(
+            &text,
+            text_x,
+            text_y,
+            text_font_size,
+            color_from_rgba(self.icon_text_color(content)),
+        );
+    }
+
+    fn icon_text_color(&self, content: IconText) -> [u8; 4] {
+        match content {
+            IconText::Countdown => self.config.countdown_text_color,
+            IconText::StackCount => self.config.stack_text_color,
         }
     }
 
@@ -969,6 +1030,17 @@ impl EffectsABOverlay {
             self.frame
                 .fill_rounded_rect(x, y, icon_size, icon_size, 3.0, colors::effect_icon_bg());
 
+            let shade_alpha = cooldown_shade_alpha(self.config.cooldown_shade);
+            if shade_alpha > 0 {
+                self.frame.fill_rect(
+                    x,
+                    y,
+                    icon_size,
+                    icon_size * 0.4,
+                    color_from_rgba([0, 0, 0, shade_alpha]),
+                );
+            }
+
             // Dashed border to indicate preview
             self.frame.stroke_rounded_rect_dashed(
                 x,
@@ -982,12 +1054,15 @@ impl EffectsABOverlay {
                 2.0,
             );
 
-            // Stack priority vs normal mode
-            if self.config.stack_priority && *stacks >= 1 {
-                self.draw_preview_stack_priority(x, y, icon_size, font_size, time_text, *stacks);
-            } else {
-                self.draw_preview_normal_mode(x, y, icon_size, font_size, time_text, *stacks);
-            }
+            self.draw_icon_text(
+                time_text,
+                *stacks,
+                self.config.show_countdown,
+                x,
+                y,
+                icon_size,
+                font_size,
+            );
 
             // Effect name below icon
             if self.config.show_effect_names {
@@ -1061,12 +1136,23 @@ impl EffectsABOverlay {
 
         let mut y = rows_start_y;
 
-        for (_time_text, stacks) in &previews {
+        for (time_text, stacks) in &previews {
             let x = padding;
 
             // Placeholder icon background
             self.frame
                 .fill_rounded_rect(x, y, icon_size, icon_size, 3.0, colors::effect_icon_bg());
+
+            let shade_alpha = cooldown_shade_alpha(self.config.cooldown_shade);
+            if shade_alpha > 0 {
+                self.frame.fill_rect(
+                    x,
+                    y,
+                    icon_size,
+                    icon_size * 0.4,
+                    color_from_rgba([0, 0, 0, shade_alpha]),
+                );
+            }
 
             // Dashed border to indicate preview
             self.frame.stroke_rounded_rect_dashed(
@@ -1081,22 +1167,15 @@ impl EffectsABOverlay {
                 2.0,
             );
 
-            // Stack count in corner
-            if *stacks >= 1 {
-                let stack_text = format!("{}", stacks);
-                let stack_font_size = font_size * 1.0;
-                let stack_x =
-                    x + icon_size - self.frame.measure_text(&stack_text, stack_font_size).0 - 2.0;
-                let stack_y = y + stack_font_size + 2.0;
-
-                self.frame.draw_text_glowed(
-                    &stack_text,
-                    stack_x,
-                    stack_y,
-                    stack_font_size,
-                    colors::icon_countdown(),
-                );
-            }
+            self.draw_icon_text(
+                time_text,
+                *stacks,
+                self.config.show_countdown,
+                x,
+                y,
+                icon_size,
+                font_size,
+            );
 
             // Text to the right of icon
             let text_x = x + icon_size + padding;
@@ -1117,9 +1196,8 @@ impl EffectsABOverlay {
 
     /// Render bar mode preview (timer-style stacked bars)
     fn render_preview_bar(&mut self) {
-        let font_scale = self.config.font_scale.clamp(1.0, 2.0);
-        let bar_height = self.frame.scaled(BASE_BAR_HEIGHT * font_scale);
-        let font_size = self.frame.scaled(BASE_BAR_FONT_SIZE * font_scale);
+        let bar_height = self.frame.scaled(BASE_BAR_HEIGHT);
+        let font_size = self.frame.scaled(BASE_BAR_FONT_SIZE);
         let entry_spacing = self.frame.scaled(BASE_SPACING);
         let padding = self.frame.scaled(BASE_PADDING);
         let bar_radius = 3.0 * self.frame.scale_factor();
@@ -1180,87 +1258,6 @@ impl EffectsABOverlay {
         self.frame.end_frame();
     }
 
-    /// Draw preview stack-priority mode (big stacks centered, timer in corner)
-    fn draw_preview_stack_priority(
-        &mut self,
-        x: f32,
-        y: f32,
-        icon_size: f32,
-        font_size: f32,
-        time_text: &str,
-        stacks: u8,
-    ) {
-        let stack_text = format!("{}", stacks);
-        let stack_font_size = font_size * 1.9;
-        let text_width = self.frame.measure_text(&stack_text, stack_font_size).0;
-        let text_x = x + (icon_size - text_width) / 2.0;
-        let text_y = y + icon_size / 2.0 + stack_font_size / 3.0;
-
-        self.frame.draw_text_glowed(
-            &stack_text,
-            text_x,
-            text_y,
-            stack_font_size,
-            colors::white(),
-        );
-
-        // Timer small in top-right corner
-        if self.config.show_countdown {
-            let time_font_size = font_size * 0.9;
-            let time_x = x + icon_size - self.frame.measure_text(time_text, time_font_size).0 - 2.0;
-            let time_y = y + time_font_size + 2.0;
-
-            self.frame.draw_text_glowed(
-                time_text,
-                time_x,
-                time_y,
-                time_font_size,
-                colors::icon_countdown(),
-            );
-        }
-    }
-
-    /// Draw preview normal mode (timer centered, stacks in corner)
-    fn draw_preview_normal_mode(
-        &mut self,
-        x: f32,
-        y: f32,
-        icon_size: f32,
-        font_size: f32,
-        time_text: &str,
-        stacks: u8,
-    ) {
-        if self.config.show_countdown {
-            let text_width = self.frame.measure_text(time_text, font_size).0;
-            let text_x = x + (icon_size - text_width) / 2.0;
-            let text_y = y + icon_size / 2.0 + font_size * 0.4;
-
-            self.frame.draw_text_glowed(
-                time_text,
-                text_x,
-                text_y,
-                font_size,
-                colors::icon_countdown(),
-            );
-        }
-
-        // Stack count in bottom-right corner
-        if stacks >= 1 {
-            let stack_text = format!("{}", stacks);
-            let stack_font_size = font_size * 1.4;
-            let stack_x =
-                x + icon_size - self.frame.measure_text(&stack_text, stack_font_size).0 - 2.0;
-            let stack_y = y + icon_size - 3.0;
-
-            self.frame.draw_text_glowed(
-                &stack_text,
-                stack_x,
-                stack_y,
-                stack_font_size,
-                colors::icon_countdown(),
-            );
-        }
-    }
 }
 
 /// Truncate a name to fit within a character limit
@@ -1316,5 +1313,42 @@ impl Overlay for EffectsABOverlay {
 
     fn frame_mut(&mut self) -> &mut OverlayFrame {
         &mut self.frame
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cooldown_center_places_stack_count_in_top_right() {
+        assert_eq!(
+            icon_text_layout(false, 3, true),
+            (Some(IconText::Countdown), Some(IconText::StackCount))
+        );
+    }
+
+    #[test]
+    fn stack_center_places_cooldown_in_top_right() {
+        assert_eq!(
+            icon_text_layout(true, 3, true),
+            (Some(IconText::StackCount), Some(IconText::Countdown))
+        );
+    }
+
+    #[test]
+    fn stack_center_falls_back_to_countdown_without_stacks() {
+        assert_eq!(
+            icon_text_layout(true, 0, true),
+            (Some(IconText::Countdown), None)
+        );
+    }
+
+    #[test]
+    fn cooldown_shade_converts_percent_to_alpha_and_clamps() {
+        assert_eq!(cooldown_shade_alpha(0), 0);
+        assert_eq!(cooldown_shade_alpha(55), 140);
+        assert_eq!(cooldown_shade_alpha(100), 255);
+        assert_eq!(cooldown_shade_alpha(200), 255);
     }
 }

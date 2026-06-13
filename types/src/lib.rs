@@ -1974,15 +1974,27 @@ pub struct EffectsAConfig {
     /// Show countdown text on icons
     #[serde(default = "default_true")]
     pub show_countdown: bool,
-    /// When true, stacks are shown large and centered; timer is secondary
+    /// Center stacks with cooldown top-right; otherwise center cooldown with stacks top-right
     #[serde(default)]
     pub stack_priority: bool,
+    /// Color of countdown text in icon layouts
+    #[serde(default = "default_effect_countdown_text_color", alias = "text_color")]
+    pub countdown_text_color: Color,
+    /// Color of stack text in icon layouts
+    #[serde(default = "default_effect_stack_text_color")]
+    pub stack_text_color: Color,
+    /// Darkness of the cooldown wipe over icons, from 0 (disabled) to 100
+    #[serde(default = "default_effect_cooldown_shade")]
+    pub cooldown_shade: u8,
+    /// Scale applied to centered icon text
+    #[serde(default = "default_scaling_factor")]
+    pub center_text_scale: f32,
+    /// Scale applied to top-right icon text
+    #[serde(default = "default_scaling_factor", alias = "font_scale")]
+    pub top_right_text_scale: f32,
     /// Show header title above overlay
     #[serde(default)]
     pub show_header: bool,
-    /// Font scale multiplier (1.0 - 2.0, default 1.0)
-    #[serde(default = "default_scaling_factor")]
-    pub font_scale: f32,
     /// When true, background shrinks to fit content instead of filling the window
     #[serde(default)]
     pub dynamic_background: bool,
@@ -2003,6 +2015,15 @@ fn default_icon_size() -> u8 {
 fn default_max_buffs() -> u8 {
     8
 }
+fn default_effect_countdown_text_color() -> Color {
+    [255, 210, 0, 255]
+}
+fn default_effect_stack_text_color() -> Color {
+    [255, 210, 0, 255]
+}
+fn default_effect_cooldown_shade() -> u8 {
+    55
+}
 
 impl Default for EffectsAConfig {
     fn default() -> Self {
@@ -2014,8 +2035,12 @@ impl Default for EffectsAConfig {
             show_effect_names: false,
             show_countdown: true,
             stack_priority: false,
+            countdown_text_color: default_effect_countdown_text_color(),
+            stack_text_color: default_effect_stack_text_color(),
+            cooldown_shade: default_effect_cooldown_shade(),
+            center_text_scale: 1.0,
+            top_right_text_scale: 1.0,
             show_header: false,
-            font_scale: 1.0,
             dynamic_background: false,
             stack_from_bottom: false,
             show_border: true,
@@ -2045,15 +2070,27 @@ pub struct EffectsBConfig {
     /// Show countdown text on icons
     #[serde(default = "default_true")]
     pub show_countdown: bool,
-    /// When true, stacks are shown large and centered; timer is secondary
+    /// Center stacks with cooldown top-right; otherwise center cooldown with stacks top-right
     #[serde(default)]
     pub stack_priority: bool,
+    /// Color of countdown text in icon layouts
+    #[serde(default = "default_effect_countdown_text_color", alias = "text_color")]
+    pub countdown_text_color: Color,
+    /// Color of stack text in icon layouts
+    #[serde(default = "default_effect_stack_text_color")]
+    pub stack_text_color: Color,
+    /// Darkness of the cooldown wipe over icons, from 0 (disabled) to 100
+    #[serde(default = "default_effect_cooldown_shade")]
+    pub cooldown_shade: u8,
+    /// Scale applied to centered icon text
+    #[serde(default = "default_scaling_factor")]
+    pub center_text_scale: f32,
+    /// Scale applied to top-right icon text
+    #[serde(default = "default_scaling_factor", alias = "font_scale")]
+    pub top_right_text_scale: f32,
     /// Show header title above overlay
     #[serde(default)]
     pub show_header: bool,
-    /// Font scale multiplier (1.0 - 2.0, default 1.0)
-    #[serde(default = "default_scaling_factor")]
-    pub font_scale: f32,
     /// When true, background shrinks to fit content instead of filling the window
     #[serde(default)]
     pub dynamic_background: bool,
@@ -2078,8 +2115,12 @@ impl Default for EffectsBConfig {
             show_effect_names: false,
             show_countdown: true,
             stack_priority: false,
+            countdown_text_color: default_effect_countdown_text_color(),
+            stack_text_color: default_effect_stack_text_color(),
+            cooldown_shade: default_effect_cooldown_shade(),
+            center_text_scale: 1.0,
+            top_right_text_scale: 1.0,
             show_header: false,
-            font_scale: 1.0,
             dynamic_background: false,
             stack_from_bottom: false,
             show_border: true,
@@ -3466,5 +3507,79 @@ mod tests {
         ));
         assert_eq!(parsed.refresh_abilities[2].min_stacks(), Some(2));
         assert_eq!(parsed.refresh_abilities[2].trigger(), RefreshTrigger::Heal);
+    }
+
+    #[test]
+    fn effects_config_uses_accessibility_defaults_for_older_profiles() {
+        let effects_a: EffectsAConfig = toml::from_str("").unwrap();
+        let effects_b: EffectsBConfig = toml::from_str("").unwrap();
+
+        for (countdown_color, stack_color, cooldown_shade, center_scale, top_right_scale) in [
+            (
+                effects_a.countdown_text_color,
+                effects_a.stack_text_color,
+                effects_a.cooldown_shade,
+                effects_a.center_text_scale,
+                effects_a.top_right_text_scale,
+            ),
+            (
+                effects_b.countdown_text_color,
+                effects_b.stack_text_color,
+                effects_b.cooldown_shade,
+                effects_b.center_text_scale,
+                effects_b.top_right_text_scale,
+            ),
+        ] {
+            assert_eq!(countdown_color, [255, 210, 0, 255]);
+            assert_eq!(stack_color, [255, 210, 0, 255]);
+            assert_eq!(cooldown_shade, 55);
+            assert_eq!(center_scale, 1.0);
+            assert_eq!(top_right_scale, 1.0);
+        }
+    }
+
+    #[test]
+    fn effects_config_deserializes_custom_accessibility_settings() {
+        let config: EffectsAConfig = toml::from_str(
+            r#"
+                countdown_text_color = [10, 20, 30, 255]
+                stack_text_color = [40, 50, 60, 255]
+                cooldown_shade = 85
+                center_text_scale = 2.5
+                top_right_text_scale = 1.7
+            "#,
+        )
+        .unwrap();
+
+        assert_eq!(config.countdown_text_color, [10, 20, 30, 255]);
+        assert_eq!(config.stack_text_color, [40, 50, 60, 255]);
+        assert_eq!(config.cooldown_shade, 85);
+        assert_eq!(config.center_text_scale, 2.5);
+        assert_eq!(config.top_right_text_scale, 1.7);
+    }
+
+    #[test]
+    fn effects_config_accepts_legacy_text_color() {
+        let config: EffectsAConfig = toml::from_str(
+            r#"
+                text_color = [10, 20, 30, 255]
+            "#,
+        )
+        .unwrap();
+
+        assert_eq!(config.countdown_text_color, [10, 20, 30, 255]);
+    }
+
+    #[test]
+    fn effects_config_maps_legacy_font_scale_to_top_right_text() {
+        let config: EffectsAConfig = toml::from_str(
+            r#"
+                font_scale = 1.8
+                text_border_color = [200, 210, 220, 255]
+            "#,
+        )
+        .unwrap();
+
+        assert_eq!(config.top_right_text_scale, 1.8);
     }
 }

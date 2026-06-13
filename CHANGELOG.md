@@ -11,6 +11,8 @@
   color can be set in the customization menu.
 - Boss HP overlay format has been updated to be more compact and readable.
 - Overlays can now be scaled to larger sizes
+- Effects A/B icon layouts now support larger icons, separate cooldown and stack colors, independently scaled bold
+  center and top-right text, swappable cooldown/stack positions, and adjustable cooldown shading.
 - The maximum value of the raid frame spacing has been increased to 75px
 
 ## Audio
